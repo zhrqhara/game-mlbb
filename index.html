@@ -15812,6 +15812,134 @@
       _origFinalizeFM26Ext();
     };
 
+  
+    // ==================== LIVE GOOGLE SHEETS / CSV SYNC BRIDGE (NON-DESTRUCTIVE) ====================
+    function parseSimpleCsvLine(line) {
+      const out = [];
+      let cur = '', inQ = false;
+      for (let i = 0; i < line.length; i++) {
+        const ch = line[i];
+        if (ch === '"') { inQ = !inQ; }
+        else if (ch === ',' && !inQ) { out.push(cur.trim()); cur = ''; }
+        else { cur += ch; }
+      }
+      out.push(cur.trim());
+      return out;
+    }
+
+    function applyGoogleSheetCsvRows(csvText) {
+      const lines = String(csvText || '').split(/\r?\n/).filter(l => l.trim());
+      if (lines.length < 2) throw new Error('CSV kosong atau tiada baris data.');
+      const headers = parseSimpleCsvLine(lines[0]).map(h => h.toLowerCase().trim());
+      const findCol = (names) => headers.findIndex(h => names.some(n => h === n || h.includes(n)));
+      const iIgn = findCol(['ign', 'player', 'name']);
+      const iRole = findCol(['role', 'lane', 'pos']);
+      const iMec = findCol(['mec', 'mechanics']);
+      const iMac = findCol(['mac', 'macro']);
+      const iTfg = findCol(['tfg', 'teamfight']);
+      const iClt = findCol(['clt', 'clutch']);
+      const iPot = findCol(['pot', 'potential']);
+      const iWage = findCol(['wage', 'salary']);
+      if (iIgn === -1) throw new Error('Lajur IGN/Player tidak dijumpai dalam CSV.');
+
+      let updated = 0;
+      for (let r = 1; r < lines.length; r++) {
+        const cols = parseSimpleCsvLine(lines[r]);
+        const ign = (cols[iIgn] || '').trim();
+        if (!ign) continue;
+        const patch = {};
+        if (iRole !== -1 && cols[iRole]) patch.role = cols[iRole].trim();
+        if (iMec !== -1 && !isNaN(Number(cols[iMec]))) patch.mec = Math.max(50, Math.min(99, Math.round(Number(cols[iMec]))));
+        if (iMac !== -1 && !isNaN(Number(cols[iMac]))) patch.mac = Math.max(50, Math.min(99, Math.round(Number(cols[iMac]))));
+        if (iTfg !== -1 && !isNaN(Number(cols[iTfg]))) patch.tfg = Math.max(50, Math.min(99, Math.round(Number(cols[iTfg]))));
+        if (iClt !== -1 && !isNaN(Number(cols[iClt]))) patch.clt = Math.max(50, Math.min(99, Math.round(Number(cols[iClt]))));
+        if (iPot !== -1 && !isNaN(Number(cols[iPot]))) patch.pot = Math.max(60, Math.min(99, Math.round(Number(cols[iPot]))));
+        if (iWage !== -1 && !isNaN(Number(cols[iWage]))) patch.wage = Math.max(500, Math.round(Number(cols[iWage])));
+        if (Object.keys(patch).length && typeof applyPlayerRatingOverrideToAllInstances === 'function') {
+          applyPlayerRatingOverrideToAllInstances(ign, patch, true);
+          updated++;
+        }
+      }
+      if (typeof saveCustomPlayerOverrides === 'function') saveCustomPlayerOverrides();
+      if (typeof syncAllClubOVRsAcrossWorld === 'function') syncAllClubOVRsAcrossWorld();
+      if (typeof renderSquadTable === 'function' && state?.activeTab === 'squad') renderSquadTable();
+      if (typeof renderDashboard === 'function' && state?.activeTab === 'dashboard') renderDashboard();
+      return updated;
+    }
+
+    async function syncFromGoogleSheetUrl(url) {
+      const clean = String(url || '').trim();
+      if (!clean) throw new Error('Masukkan URL Google Sheet CSV terlebih dahulu.');
+      localStorage.setItem('lod_manager_gsheet_url_v1', clean);
+      const res = await fetch(clean);
+      if (!res.ok) throw new Error(`HTTP ${res.status}: Pastikan Sheet diset "Publish to web (CSV)".`);
+      const text = await res.text();
+      return applyGoogleSheetCsvRows(text);
+    }
+
+    function openGoogleSheetSyncModal() {
+      const savedUrl = localStorage.getItem('lod_manager_gsheet_url_v1') || '';
+      openModal(
+        '📊 Sync Database Pemain Dari Google Sheets (CSV)',
+        `
+          <div class="space-y-3 text-xs text-slate-200">
+            <div class="p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/35 text-emerald-200">
+              <strong>Pangkalan Data Asal Selamat:</strong> Semua <strong>65 kelab (395 pemain aktif + 41 Free Agents)</strong> kekal 100% di dalam kod. Alat ini hanya mengemas kini rating/role mengikut <code>IGN</code> tanpa memadam sebarang pasukan atau fungsi.
+            </div>
+            <div class="space-y-1.5">
+              <label class="block text-[11px] font-bold text-cyan-300">Pilihan 1 — Pautan Google Sheets Published CSV URL:</label>
+              <input id="gsheet-csv-url-input" type="text" value="${savedUrl.replace(/"/g, '&quot;')}" placeholder="https://docs.google.com/spreadsheets/d/.../pub?output=csv" class="w-full bg-[#0d121c] border border-cyan-500/40 rounded-lg px-2.5 py-2 text-xs text-white font-mono" />
+              <button id="gsheet-sync-url-btn" class="px-3 py-1.5 rounded-lg bg-cyan-600/30 hover:bg-cyan-600/50 border border-cyan-500/50 text-cyan-100 font-bold cursor-pointer">🔄 Pull &amp; Sync Dari Link Google Sheet</button>
+            </div>
+            <div class="space-y-1.5 pt-1 border-t border-[#252f42]">
+              <label class="block text-[11px] font-bold text-amber-300">Pilihan 2 — Paste Terus CSV (Offline / Google Sites):</label>
+              <textarea id="gsheet-csv-paste-input" placeholder="IGN,Role,MEC,MAC,TFG,CLT,POT,Wage&#10;Kramm,EXP,91,89,90,88,95,4500" class="w-full h-24 bg-[#0d121c] border border-amber-500/40 rounded-lg p-2 text-[10px] font-mono text-amber-100"></textarea>
+              <button id="gsheet-sync-paste-btn" class="px-3 py-1.5 rounded-lg bg-amber-500/25 hover:bg-amber-500/40 border border-amber-500/50 text-amber-200 font-bold cursor-pointer">📥 Apply CSV Paste</button>
+            </div>
+          </div>
+        `,
+        '<button onclick="closeModal()" class="px-4 py-1.5 rounded-lg bg-slate-700 text-white text-xs font-bold cursor-pointer">Tutup</button>'
+      );
+      document.getElementById('gsheet-sync-url-btn')?.addEventListener('click', async () => {
+        try {
+          const url = document.getElementById('gsheet-csv-url-input')?.value || '';
+          const n = await syncFromGoogleSheetUrl(url);
+          showToast('Google Sheet Synced! 📊', `${n} pemain berjaya dikemas kini dari Sheets!`, 'victory');
+        } catch (err) {
+          showToast('Sync Gagal', err.message || 'Gagal membaca pautan CSV.', 'danger');
+        }
+      });
+      document.getElementById('gsheet-sync-paste-btn')?.addEventListener('click', () => {
+        try {
+          const txt = document.getElementById('gsheet-csv-paste-input')?.value || '';
+          const n = applyGoogleSheetCsvRows(txt);
+          showToast('CSV Applied! ✅', `${n} pemain berjaya dikemas kini!`, 'victory');
+        } catch (err) {
+          showToast('Format CSV Tidak Sah', err.message || 'Semak tajuk lajur IGN.', 'danger');
+        }
+      });
+    }
+
+    // Add Google Sheets Sync button inside Save Backup Modal cleanly
+    const _origSaveModalGS = openSaveBackupModal;
+    openSaveBackupModal = function() {
+      _origSaveModalGS();
+      const body = document.getElementById('modal-body');
+      if (body && !document.getElementById('fm26-gsheet-box')) {
+        const div = document.createElement('div');
+        div.id = 'fm26-gsheet-box';
+        div.className = 'mt-3 p-3 rounded-lg bg-[#111927] border border-emerald-500/40 flex flex-wrap items-center justify-between gap-2 text-xs';
+        div.innerHTML = `
+          <div>
+            <div class="font-extrabold text-emerald-300">📊 Google Sheets Live Database Sync</div>
+            <div class="text-[10px] text-slate-300">65 kelab • 395 pemain + 41 Free Agents kekal aktif.</div>
+          </div>
+          <button onclick="openGoogleSheetSyncModal()" class="px-3 py-1.5 rounded-lg bg-emerald-600/25 hover:bg-emerald-600/45 border border-emerald-500/45 text-emerald-200 font-bold cursor-pointer">🔗 Sync Google Sheets</button>
+        `;
+        body.appendChild(div);
+      }
+    };
+
   </script>
 </body>
 </html>
