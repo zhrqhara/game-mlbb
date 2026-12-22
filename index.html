@@ -1329,6 +1329,11 @@
               </span>
             </div>
           </div>
+          <div class="bg-[#131823] border border-[#252f42] rounded-xl p-3 flex flex-wrap items-center gap-2">
+            <input id="hero-patch-search-input" type="text" placeholder="🔍 Cari hero, role, atau nota buff/nerf (cth: Moskov, Fanny, Gold)..." class="flex-1 min-w-[200px] bg-[#0b0e14] border border-[#2b374d] focus:border-purple-400 outline-none rounded-lg px-3 py-2 text-xs text-white placeholder-slate-500" />
+            <button id="hero-patch-search-clear" type="button" class="px-3 py-2 rounded-lg bg-[#19202e] hover:bg-[#232c3f] border border-[#252f42] text-xs font-mono text-slate-300 cursor-pointer">✕ Reset</button>
+            <span id="hero-patch-search-count" class="text-[11px] font-mono text-purple-300 px-2">Semua hero</span>
+          </div>
           <div id="patch-details-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3"></div>
         </section>
 
@@ -1357,6 +1362,8 @@
 
   <script src="js/app.js"></script>
   <script src="js/broadcast.js"></script>
+  <script src="js/stage3d.js"></script>
+  <script src="js/lan-stage.js"></script>
 
   <!-- Walkout Stage LAN Arena Intro Overlay -->
   <div id="tour-walkout-overlay" class="hidden fixed inset-0 z-[9990] bg-[#060911]/95 backdrop-blur-md flex flex-col items-center justify-center p-4">
