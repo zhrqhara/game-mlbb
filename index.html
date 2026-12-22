@@ -1321,6 +1321,21 @@
           </div>
 
           <!-- Full-Width Visual Tournament Bracket & Swiss Stage Movement Board -->
+          <!-- Official 2026-2027 MLBB Esports Calendar & Format Roadmap -->
+          <div id="official-2026-calendar-card" class="bg-gradient-to-br from-[#101827] via-[#131c2e] to-[#0f1623] border border-amber-500/40 rounded-xl p-4 space-y-3 shadow-lg">
+            <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[#252f42] pb-2">
+              <div>
+                <div class="flex items-center gap-2">
+                  <span class="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-500/40 text-amber-300 font-mono text-[10px] font-extrabold">SYNCED OFFICIAL FORMAT RULES (REPEATABLE)</span>
+                  <span id="cal-active-stage-badge" class="px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 font-mono text-[10px] font-bold">ACTIVE STAGE</span>
+                </div>
+                <h3 class="text-sm font-extrabold text-white mt-1">Kalendar &amp; Format Rasmi: MPL MY/ID/PH → MSC → MCT SEA → M8 World Championship</h3>
+              </div>
+              <span class="text-[10px] font-mono text-slate-400">23 Pasukan M8 • 13 Direct + 3 Wildcard</span>
+            </div>
+            <div id="official-2026-calendar-grid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5 text-xs"></div>
+          </div>
+
           <div id="visual-tournament-bracket-board" class="bg-[#131823] border border-[#252f42] rounded-xl p-4 space-y-3"></div>
 
           <!-- All Matchweek Fixtures & Full Tournament Bracket -->
@@ -3304,6 +3319,7 @@
           shortlist: state.shortlist,
           hallOfFame: state.hallOfFame,
           em26: state.em26 || null,
+          saveVersion: 26,
           em26Ext: state.em26Ext || null
         };
         localStorage.setItem(SAVE_KEY, typeof compactSavePayload === 'function' ? compactSavePayload(JSON.stringify(payload)) : JSON.stringify(payload));
@@ -4274,7 +4290,10 @@
         return state.leagueTeams.find(t => t.id === oppId) || state.leagueTeams[1];
       } else if (state.circuitStage === 'playoffs') {
         const rivals = state.leagueTeams.filter(t => !t.isUser).sort((a, b) => b.pts - a.pts || b.ovr - a.ovr);
-        return ((state.stageWeek || 1) >= 2 ? rivals[0] : rivals[1] || rivals[0]);
+        const w = state.stageWeek || 1;
+        if (w === 1) return rivals[2] || rivals[1] || rivals[0]; // UB Semi opponent
+        if (w === 2) return rivals[1] || rivals[0]; // UB Final opponent
+        return rivals[0]; // Grand Final (BO7) opponent
       } else if (state.circuitStage === 'msc') {
         const foreign = S18_TEAMS_DB.filter(t => t.region !== state.userTeam.region && t.ovr >= 90);
         const pick = foreign[((state.stageWeek || 1) - 1) % Math.max(1, foreign.length)] || S18_TEAMS_DB[8];
@@ -4303,7 +4322,7 @@
       if (state.series?.isExhibition || state.series?.isScrim) return state.series.formatBO;
       if (state.circuitStage === 'preseason') return 3;
       if (state.circuitStage === 'regular') return 3;
-      if (state.circuitStage === 'playoffs') return ((state.stageWeek || 1) >= (state.stageMaxWeeks || 2)) ? 7 : 5;
+      if (state.circuitStage === 'playoffs') return ((state.stageWeek || 1) >= (state.stageMaxWeeks || 3)) ? 7 : 5;
       if (state.circuitStage === 'msc') return ((state.stageWeek || 1) >= (state.stageMaxWeeks || 2)) ? 7 : 5;
       if (state.circuitStage === 'preintl') return state.preIntlMode === 'bootcamp' ? 3 : (((state.preIntlWeek || 1) >= (state.preIntlMaxWeeks || 4)) ? 7 : 5);
       if (state.circuitStage === 'mseries') return ((state.stageWeek || 1) >= (state.stageMaxWeeks || 3)) ? 7 : 5;
@@ -6569,7 +6588,7 @@
 
       state.circuitStage = 'playoffs';
       state.stageWeek = 1;
-      state.stageMaxWeeks = 2;
+      state.stageMaxWeeks = 3; // Real MPL Playoff path: W1 UB Semi (BO5) -> W2 UB Final (BO5) -> W3 Grand Final (BO7)
       state.playoffRound = 1;
       state.patchIndex = 2;
       seedAllRegionalPlayoffs();
@@ -6731,7 +6750,7 @@
         }
       } else if (state.circuitStage === 'playoffs') {
         state.stageWeek = (state.stageWeek || 1) + 1;
-        if (state.stageWeek > (state.stageMaxWeeks || 2)) {
+        if (state.stageWeek > (state.stageMaxWeeks || 3)) {
           transitionFromPlayoffsEnd(false);
         }
       } else if (state.circuitStage === 'msc') {
@@ -8966,24 +8985,66 @@
           transitionFromRegularSeasonEnd();
         }
       } else if (state.circuitStage === 'playoffs') {
-        if (userWon && (state.stageWeek || 1) < (state.stageMaxWeeks || 2)) {
-          state.stageWeek = (state.stageWeek || 1) + 1;
-          state.playoffRound = 2; // Advance from BO5 Upper/Lower Final to BO7 Grand Final!
+        const poMax = state.stageMaxWeeks || 3;
+        const curPoW = state.stageWeek || 1;
+        const regKeyPo = state.isTier2Career ? `${state.userTeam.region}_T2` : `${state.userTeam.region}_MPL`;
+        const userCompPo = state.globalCompetitions?.[regKeyPo];
+
+        if (userWon && curPoW < poMax) {
+          state.stageWeek = curPoW + 1;
+          state.playoffRound = state.stageWeek;
+          const isNowGF = state.stageWeek >= poMax;
           state.inbox.unshift({
-            id: 'gf_po_' + Date.now(),
+            id: 'po_adv_' + Date.now(),
             sender: 'MPL Tournament Operations',
-            subject: `🔥 GRAND FINAL UNLOCKED (BO7 • Global Ban-Pick)!`,
+            subject: isNowGF
+              ? `🔥 GRAND FINAL UNLOCKED (BO7 • Global Ban-Pick)!`
+              : `⚔️ MARA KE UPPER BRACKET FINAL (BO5)!`,
             time: 'Now',
             unread: true,
-            body: `Tahniah! ${state.userTeam.name} mara ke Grand Final Playoff (Format BO7 dengan Global Ban-Pick penuh)!`
+            body: isNowGF
+              ? `Tahniah! ${state.userTeam.name} mara ke Grand Final Playoff (Format BO7 dengan Global Ban-Pick penuh)!`
+              : `Tahniah! ${state.userTeam.name} menang UB Semi & mara ke Upper Bracket Final (BO5)!`
           });
-        } else if (userWon) {
+        } else if (userWon && curPoW >= poMax) {
+          // Record ACTUAL User Grand Final Victory directly into regional playoffBracket (no predicted overwrite!)
+          if (userCompPo && userCompPo.playoffBracket && userCompPo.playoffBracket.gf) {
+            userCompPo.playoffBracket.gf.t1 = state.userTeam.name;
+            userCompPo.playoffBracket.gf.s1 = state.userTeam.short;
+            userCompPo.playoffBracket.gf.isUser1 = true;
+            userCompPo.playoffBracket.gf.t2 = opp.name;
+            userCompPo.playoffBracket.gf.s2 = opp.short;
+            userCompPo.playoffBracket.gf.isUser2 = false;
+            userCompPo.playoffBracket.gf.score = `${bW} - ${rW}`;
+            userCompPo.playoffBracket.gf.winner = { id: state.userTeam.id, name: state.userTeam.name, short: state.userTeam.short, region: state.userTeam.region, ovr: calcTeamOVR(), isUser: true };
+            userCompPo.playoffBracket.gf.loser = { id: opp.id, name: opp.name, short: opp.short, region: opp.region, ovr: opp.ovr };
+            userCompPo.playoffBracket.gf.completed = true;
+            userCompPo.playoffBracket.champion = userCompPo.playoffBracket.gf.winner;
+          }
           const title = state.isTier2Career ? `${state.userTeam.leagueName} Champion` : `MPL ${state.userTeam.region} S${state.seasonNumber} Champion`;
           state.managerProfile.trophies.push(title);
           transitionFromPlayoffsEnd(true);
         } else {
+          // Record ACTUAL User Playoff finish (Runner-up if lost Grand Final, #3 if lost UB/LB Final, #4 if lost Semi!)
+          if (userCompPo && userCompPo.playoffBracket) {
+            const userEntry = { id: state.userTeam.id, name: state.userTeam.name, short: state.userTeam.short, region: state.userTeam.region, ovr: calcTeamOVR(), isUser: true };
+            const oppEntry = { id: opp.id, name: opp.name, short: opp.short, region: opp.region, ovr: opp.ovr };
+            if (curPoW >= poMax && userCompPo.playoffBracket.gf) {
+              userCompPo.playoffBracket.gf.winner = oppEntry;
+              userCompPo.playoffBracket.gf.loser = userEntry;
+              userCompPo.playoffBracket.gf.score = `${rW} - ${bW}`;
+              userCompPo.playoffBracket.gf.completed = true;
+              userCompPo.playoffBracket.champion = oppEntry;
+            } else if (curPoW === 2 && userCompPo.playoffBracket.lbf) {
+              userCompPo.playoffBracket.lbf.loser = userEntry;
+              userCompPo.playoffBracket.lbf.completed = true;
+            } else if (userCompPo.playoffBracket.lbs) {
+              userCompPo.playoffBracket.lbs.loser = userEntry;
+              userCompPo.playoffBracket.lbs.completed = true;
+            }
+          }
           // Knocked out early in Playoffs -> go on Player Holiday until remaining Playoff weeks finish!
-          const remWeeks = (state.stageMaxWeeks || 2) - (state.stageWeek || 1);
+          const remWeeks = poMax - curPoW;
           state.stageWeek = (state.stageWeek || 1) + 1;
           if (remWeeks > 0) {
             const leagueLabel = state.isTier2Career ? (state.userTeam.leagueName || 'Tier-2') : `MPL ${state.userTeam.region}`;
@@ -10919,16 +10980,58 @@
 
     function seedInternationalStage(mode) {
       ensureGlobalCompetitionsInitialized();
-      const getTop = (cKey, count) => {
+      const getPlayoffFinishedOrder = (cKey) => {
         const comp = state.globalCompetitions[cKey];
-        return [...comp.teams].sort((a, b) => b.pts - a.pts || b.w - a.w || b.gd - a.gd || b.ovr - a.ovr).slice(0, count);
+        if (!comp || !Array.isArray(comp.teams)) return [];
+        const regSorted = [...comp.teams].sort((a, b) => b.pts - a.pts || b.w - a.w || b.gd - a.gd || b.ovr - a.ovr);
+        const pb = comp.playoffBracket;
+        // Prefer ACTUAL completed playoff results (Champion -> Runner-up -> #3 LB Finalist -> #4 LB Semi)
+        if (pb && pb.gf && pb.gf.completed) {
+          const ordered = [];
+          const pushUnique = (entry) => {
+            if (!entry) return;
+            const found = regSorted.find(t => t.id === entry.id || t.short === entry.short) || entry;
+            if (found && !ordered.some(x => x.id === found.id)) ordered.push(found);
+          };
+          pushUnique(pb.gf.winner);
+          pushUnique(pb.gf.loser);
+          if (pb.lbf && pb.lbf.loser) pushUnique(pb.lbf.loser);
+          if (pb.lbs && pb.lbs.loser) pushUnique(pb.lbs.loser);
+          regSorted.forEach(pushUnique);
+          return ordered;
+        }
+        return regSorted;
       };
+      const getTop = (cKey, count) => getPlayoffFinishedOrder(cKey).slice(0, count);
 
       const isPreview = mode === 'preview';
       const isMseriesLive = mode === 'mseries';
 
-      // 1. MCT SEA 2026 (Top 2 from MAL MY, MDL ID, MDL PH)
-      const mctTeams = [...getTop('ID_T2', 2), ...getTop('PH_T2', 2), ...getTop('MY_T2', 2)].map((t, i) => ({
+      // 1. MCT SEA (LIMITED FORMAT: #3–#4 from each MPL MY/ID/PH; fallback keeps Tier-2 user club eligible if playing Tier-2)
+      const getRankSlice = (cKey, startIdx, endIdx) => {
+        return getPlayoffFinishedOrder(cKey).slice(startIdx, endIdx);
+      };
+      const rawMctPool = [
+        ...getRankSlice('ID_MPL', 2, 4),
+        ...getRankSlice('PH_MPL', 2, 4),
+        ...getRankSlice('MY_MPL', 2, 4)
+      ];
+      // Ensure a Tier-2 user club chasing promotion can still qualify (#1 in their Tier-2 league) without duplicates
+      if (state.isTier2Career && state.userTeam) {
+        const t2Key = state.userTeam.region === 'ID' ? 'ID_T2' : state.userTeam.region === 'PH' ? 'PH_T2' : 'MY_T2';
+        const userChamp = getTop(t2Key, 1).find(t => t.isUser || t.id === state.userTeam.id);
+        if (userChamp && !rawMctPool.some(x => x.id === userChamp.id)) {
+          rawMctPool.pop();
+          rawMctPool.unshift(userChamp);
+        }
+      }
+      const seenMctIds = new Set();
+      const dedupedMct = rawMctPool.filter(t => {
+        if (!t || seenMctIds.has(t.id)) return false;
+        seenMctIds.add(t.id);
+        return true;
+      });
+      const mctTeams = dedupedMct.map((t, i) => ({
         ...t,
         seed: i + 1,
         w: isPreview ? 0 : (i < 4 ? 2 : 1),
@@ -11898,8 +12001,10 @@
         state.match.siegeFinishing = false;
       }
 
-      // Check if user already has an active live series in progress (e.g., already leading 1-0 in BO3/BO5/BO7!)
-      const hasLiveSeries = Boolean(state.series && state.series.inProgress && state.series.opp);
+      // Check if user already has an active OR already-decided live series (e.g. 3-1 in BO5!)
+      // Never throw away a played score even if inProgress was accidentally cleared before Skip was clicked!
+      const hasPlayedScore = Boolean(state.series && state.series.opp && ((state.series.blueWins || 0) > 0 || (state.series.redWins || 0) > 0));
+      const hasLiveSeries = Boolean(state.series && (state.series.inProgress || hasPlayedScore) && state.series.opp);
       const opp = hasLiveSeries ? state.series.opp : getUpcomingOpponent();
       if (!hasLiveSeries && opp && opp.isByeWeek) {
         advanceByeOrTrainingWeek('Cuti Liga (Sync Jadual Serantau)');
@@ -11908,9 +12013,10 @@
       const bo = hasLiveSeries ? (state.series.formatBO || getSeriesFormatBO()) : getSeriesFormatBO();
       const winsNeeded = Math.ceil(bo / 2);
 
-      // Carry forward existing live score (e.g. 1-0) instead of resetting to 0-0!
+      // Carry forward existing live score (e.g. 1-0 or decided 3-1) instead of resetting to 0-0!
       let bW = hasLiveSeries ? (state.series.blueWins || 0) : 0;
       let rW = hasLiveSeries ? (state.series.redWins || 0) : 0;
+      const alreadyDecided = hasLiveSeries && (bW >= winsNeeded || rW >= winsNeeded);
 
       // Also check lineup eligibility if starting a fresh matchday (auto-fix starter count if needed so sim never deadlocks)
       if (!hasLiveSeries) {
@@ -11925,10 +12031,13 @@
 
       const userOvr = calcTeamOVR() + (state.chemistry - 80) * 0.15;
       const oppOvr = opp.ovr || 84;
-      while (bW < winsNeeded && rW < winsNeeded) {
-        const winChance = Math.max(0.22, Math.min(0.82, 0.50 + (userOvr - oppOvr) * 0.035 + (Math.random() - 0.5) * 0.18));
-        if (Math.random() < winChance) bW++;
-        else rW++;
+      // Only simulate remaining games if the series is NOT already decided!
+      if (!alreadyDecided) {
+        while (bW < winsNeeded && rW < winsNeeded) {
+          const winChance = Math.max(0.22, Math.min(0.82, 0.50 + (userOvr - oppOvr) * 0.035 + (Math.random() - 0.5) * 0.18));
+          if (Math.random() < winChance) bW++;
+          else rW++;
+        }
       }
 
       const stageReportLabel = state.circuitStage === 'preseason'
@@ -14773,7 +14882,10 @@
             players: Array.isArray(t.players) ? t.players.map(stripHeavy) : []
           }));
         }
-        if (Array.isArray(obj.matchReports)) obj.matchReports = obj.matchReports.slice(0, 20);
+        if (Array.isArray(obj.matchReports)) obj.matchReports = obj.matchReports.slice(0, 25);
+        if (Array.isArray(obj.inbox)) obj.inbox = obj.inbox.slice(0, 40);
+        if (Array.isArray(obj.news)) obj.news = obj.news.slice(0, 30);
+        if (obj.em26Ext && Array.isArray(obj.em26Ext.matchLogs)) obj.em26Ext.matchLogs = obj.em26Ext.matchLogs.slice(0, 15);
         if (Array.isArray(obj.globalTransferHistory)) obj.globalTransferHistory = obj.globalTransferHistory.slice(0, 30);
         return JSON.stringify(obj);
       } catch (e) {
@@ -15939,6 +16051,167 @@
         body.appendChild(div);
       }
     };
+
+  
+    // ==================== LONG-LASTING STABILITY PACK (v26) ====================
+    // A. Global Promise Rejection Guard (prevents silent crashes on Sheets fetch / IndexedDB / clipboard)
+    window.addEventListener('unhandledrejection', (ev) => {
+      try {
+        console.warn('[LOD26 UnhandledPromise]', ev.reason?.message || ev.reason);
+      } catch (e) {}
+    });
+
+    // B. Automatic Save Schema Migration for old & future saves
+    function migrateSaveSchema(saved) {
+      if (!saved || typeof saved !== 'object') return saved;
+      if (!saved.saveVersion || saved.saveVersion < 26) {
+        saved.saveVersion = 26;
+      }
+      if (Array.isArray(saved.inbox)) saved.inbox = saved.inbox.slice(0, 40);
+      if (Array.isArray(saved.news)) saved.news = saved.news.slice(0, 30);
+      if (Array.isArray(saved.matchReports)) saved.matchReports = saved.matchReports.slice(0, 25);
+      if (Array.isArray(saved.roster)) {
+        saved.roster.forEach(p => {
+          if (!p) return;
+          if (!p.heroWins) p.heroWins = {};
+          if (!Array.isArray(p.awakenedHeroes)) p.awakenedHeroes = [];
+          if (typeof p.burnout !== 'number') p.burnout = 10;
+          if (typeof p.soloQStars !== 'number') p.soloQStars = 120;
+          if (typeof p.age !== 'number') p.age = 20;
+        });
+      }
+      return saved;
+    }
+
+    // Wrap loadCareerFromRawString to always migrate old saves cleanly
+    if (typeof loadCareerFromRawString === 'function') {
+      const _prevLoadRaw = loadCareerFromRawString;
+      loadCareerFromRawString = function(rawStr) {
+        const parsed = migrateSaveSchema(JSON.parse(rawStr));
+        return _prevLoadRaw(JSON.stringify(parsed));
+      };
+    }
+
+    // C. Trim runtime inbox/news arrays every minute so long sessions stay light on mobile
+    setInterval(() => {
+      if (document.hidden || !state) return;
+      if (Array.isArray(state.inbox) && state.inbox.length > 50) state.inbox = state.inbox.slice(0, 40);
+      if (Array.isArray(state.news) && state.news.length > 40) state.news = state.news.slice(0, 30);
+    }, 60000);
+
+    // D. Realistic Annual Player Aging & Growth Curve across Unlimited Seasons
+    function applyAnnualSeasonAging() {
+      if (!state || !Array.isArray(state.roster)) return;
+      const updatePlayer = (p) => {
+        if (!p || typeof p !== 'object') return;
+        p.age = (typeof p.age === 'number' ? p.age : 20) + 1;
+        if (p.age <= 20) {
+          p.mec = Math.min(99, (p.mec || 80) + 1);
+          if (Math.random() < 0.65) p.mac = Math.min(99, (p.mac || 78) + 1);
+        } else if (p.age >= 27) {
+          p.mec = Math.max(68, (p.mec || 82) - 1);
+          p.mac = Math.min(99, (p.mac || 82) + 1); // Veteran experience!
+          p.clt = Math.min(99, (p.clt || 82) + 1);
+        }
+        p.burnout = 5;
+        p.tilt = 0;
+        p.energy = 100;
+      };
+      state.roster.forEach(updatePlayer);
+      (state.leagueTeams || []).forEach(lt => (lt.players || []).forEach(updatePlayer));
+    }
+
+    if (typeof startNextSeasonCareerCycle === 'function') {
+      const _prevStartNextSeason = startNextSeasonCareerCycle;
+      startNextSeasonCareerCycle = function() {
+        applyAnnualSeasonAging();
+        const res = _prevStartNextSeason.apply(this, arguments);
+        if (typeof showToast === 'function') {
+          showToast('Musim Baharu & Kitaran Umur 📅', `Semua pemain +1 umur dengan perkembangan bintang muda & pengalaman veteran!`, 'info');
+        }
+        return res;
+      };
+    }
+
+  
+    // ==================== OFFICIAL 2026-2027 CALENDAR ROADMAP RENDERER ====================
+    function renderOfficial2026CalendarRoadmap() {
+      const grid = document.getElementById('official-2026-calendar-grid');
+      const badge = document.getElementById('cal-active-stage-badge');
+      if (!grid) return;
+      const st = state?.circuitStage || 'preseason';
+      if (badge) badge.textContent = `SEMASA: ${String(st).toUpperCase()}`;
+
+      const sn = state?.seasonNumber || 18;
+      const phases = [
+        {
+          match: ['msc'],
+          date: `STAGE • MID-SEASON (S${sn})`,
+          title: '🏆 MSC (Mid Season Cup)',
+          format: 'Wildcard → Group Stage (A & B) → Single/Double Knockout Stage',
+          slots: 'Juara MSC layak slot utama musim berikutnya'
+        },
+        {
+          match: ['preseason', 'regular', 'playoffs'],
+          date: `STAGE • REGIONAL LEAGUE (S${sn})`,
+          title: '🇲🇾🇮🇩🇵🇭 MPL MY / ID / PH',
+          format: 'Regular Season (Top 6, Tiebreak: PTS→W→GD→OVR) → Hybrid Playoffs: Play-Ins & Semis BO5 • LB Final & Grand Final BO7',
+          slots: 'Top 2 setiap liga → Terus ke M-Series Main Stage (6 slot SEA)'
+        },
+        {
+          match: ['preintl'],
+          date: `STAGE • SEA QUALIFIER (S${sn})`,
+          title: '🌏 MCT SEA (Limited • #3–#4 MPL MY/ID/PH)',
+          format: '6 slot terhad (#3–#4 setiap MPL MY/ID/PH): Quarterfinals BO5 → Semis BO5 → Grand Final BO7',
+          slots: 'Juara/Top → M-Series Wildcard & Main Stage Ticket'
+        },
+        {
+          match: ['mseries'],
+          date: `STAGE • WORLD WILDCARD (S${sn})`,
+          title: '🎟️ M-Series Wildcard',
+          format: '10 pasukan (2 kumpulan × 5, BO1 SRR) → Juara kumpulan layak + #2/#3 Cross-Group Single-Elim BO5',
+          slots: '3 pasukan mara ke Swiss Stage'
+        },
+        {
+          match: ['mseries'],
+          date: `STAGE • WORLD SWISS (S${sn})`,
+          title: '🔀 M-Series Swiss Stage',
+          format: '16 pasukan (13 Direct + 3 Wildcard), maks 5 pusingan: 3 Menang = Layak • 3 Kalah = Tersingkir',
+          slots: '8 pasukan mara ke Knockout Stage'
+        },
+        {
+          match: ['mseries', 'complete'],
+          date: `STAGE • WORLD FINALS (S${sn})`,
+          title: '👑 M-Series Knockout & Grand Final',
+          format: '8 pasukan Double-Elimination (BO5) → Grand Final BO7',
+          slots: `Juara Dunia Season ${sn}`
+        }
+      ];
+
+      grid.innerHTML = phases.map(ph => {
+        const isActive = ph.match.includes(st);
+        return `
+          <div class="p-2.5 rounded-lg border ${isActive ? 'bg-amber-500/15 border-amber-400 shadow' : 'bg-[#0d1422] border-[#252f42]'} space-y-1">
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-mono text-[10px] ${isActive ? 'text-amber-300 font-extrabold' : 'text-cyan-300'}">${ph.date}</span>
+              ${isActive ? '<span class="px-1.5 py-0.5 rounded bg-amber-500 text-slate-950 text-[9px] font-black">ACTIVE</span>' : ''}
+            </div>
+            <div class="font-extrabold text-white text-xs">${ph.title}</div>
+            <div class="text-[10px] text-slate-300 leading-snug">${ph.format}</div>
+            <div class="text-[10px] font-mono text-emerald-300">${ph.slots}</div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    if (typeof renderLeagueTable === 'function') {
+      const _prevRenderLeagueCal = renderLeagueTable;
+      renderLeagueTable = function() {
+        const res = _prevRenderLeagueCal.apply(this, arguments);
+        renderOfficial2026CalendarRoadmap();
+        return res;
+      };
+    }
 
   </script>
 </body>
