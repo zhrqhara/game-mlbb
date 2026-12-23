@@ -1,4 +1,4 @@
-/* === PREMIUM 3D LAN ARENA STAGE ENGINE (Zero External Dependencies) === */
+\/* === PREMIUM 3D LAN ARENA STAGE ENGINE (Zero External Dependencies) === */
 (function() {
   window.stage3dFXEnabled = localStorage.getItem('lod_stage3d_fx') !== 'off';
   let canvas = null;
